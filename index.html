@@ -197,6 +197,16 @@ td:first-child{color:var(--ink-soft);white-space:nowrap;width:22%}
 .say:hover{border-color:var(--ink);color:var(--ink)}
 .say.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .say:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.allbtn{
+  margin-top:14px;font:inherit;font-size:12px;letter-spacing:.05em;padding:6px 12px;
+  border:1px solid var(--rule);background:var(--card);color:var(--ink-soft);
+  cursor:pointer;border-radius:3px;
+  transition:background .15s,color .15s,border-color .15s;
+}
+.allbtn:hover{border-color:var(--ink);color:var(--ink)}
+.card-i .allbtn.on{background:var(--i-accent);border-color:var(--i-accent);color:#fff}
+.card-na .allbtn.on{background:var(--na-accent);border-color:var(--na-accent);color:#fff}
+.allbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
 /* ── 測驗 ── */
 .qbar{
@@ -589,7 +599,7 @@ const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V
 
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')}
 
-function cardHTML(a,type){
+function cardHTML(a,type,idx){
   const spine = type==='i' ? iSpine(a) : naSpine(a);
   const spineHTML = spine.map(([lab,stem,tail,ro])=>{
     const say = (stem+tail).replace('＋名詞','');
@@ -624,11 +634,12 @@ function cardHTML(a,type){
     <div class="gloss">${esc(a.g)}</div>
     <div class="spine">${spineHTML}</div>
     ${exHTML}
+    <button class="allbtn" data-type="${type}" data-idx="${idx}" data-label="▶ 播放全部 ${a.ex.length} 句" title="連續播放「${esc(a.w)}」的全部例句">▶ 播放全部 ${a.ex.length} 句</button>
   </article>`;
 }
 
-document.getElementById('grid-i').innerHTML  = I_ADJ.map(a=>cardHTML(a,'i')).join('');
-document.getElementById('grid-na').innerHTML = NA_ADJ.map(a=>cardHTML(a,'na')).join('');
+document.getElementById('grid-i').innerHTML  = I_ADJ.map((a,i)=>cardHTML(a,'i',i)).join('');
+document.getElementById('grid-na').innerHTML = NA_ADJ.map((a,i)=>cardHTML(a,'na',i)).join('');
 document.getElementById('total').textContent = I_ADJ.length + NA_ADJ.length;
 
 /* ─────────── 語音 ─────────── */
@@ -666,7 +677,36 @@ function speak(text, btn){
   // cancel 後需短暫延遲，否則部分 Chrome / Samsung 版本會吞掉第一句
   setTimeout(()=>synth.speak(u), 60);
 }
+/* 連續播放：整個形容詞的例句 */
+let seqBtn = null, seqTimer = null;
+function stopSeq(){
+  if(seqTimer){ clearTimeout(seqTimer); seqTimer = null }
+  if(seqBtn){ seqBtn.classList.remove("on"); seqBtn.textContent = seqBtn.dataset.label; seqBtn = null }
+}
+function playAll(texts, btn){
+  if(!synth){ document.getElementById("ttsWarn").classList.remove("hide"); return }
+  const same = (seqBtn === btn);
+  stopAll();                       // 內含 stopSeq，也會停掉單句播放
+  if(same) return;                 // 再按一次＝停止
+  seqBtn = btn;
+  btn.classList.add("on");
+  btn.textContent = "■ 停止播放";
+  let i = 0;
+  const next = ()=>{
+    if(seqBtn !== btn) return;      // 已被其他操作中斷
+    if(i >= texts.length){ stopSeq(); return }
+    const u = new SpeechSynthesisUtterance(texts[i++]);
+    u.lang = "ja-JP";
+    if(jaVoice) u.voice = jaVoice;
+    u.rate = 0.85;
+    u.onend = u.onerror = ()=>{ if(seqBtn === btn) seqTimer = setTimeout(next, 320) };
+    synth.speak(u);
+  };
+  setTimeout(next, 60);
+}
+
 function stopAll(){
+  stopSeq();
   if(!synth) return;
   synth.cancel();
   document.querySelectorAll('.say.on').forEach(b=>b.classList.remove('on'));
@@ -674,6 +714,12 @@ function stopAll(){
 }
 
 document.addEventListener('click', e=>{
+  const all = e.target.closest('.allbtn');
+  if(all){
+    const arr = all.dataset.type === 'i' ? I_ADJ : NA_ADJ;
+    playAll(arr[+all.dataset.idx].ex.map(x=>x.jp), all);
+    return;
+  }
   const t = e.target.closest('[data-say]');
   if(!t) return;
   speak(t.dataset.say, t.classList.contains('say') ? t : null);
